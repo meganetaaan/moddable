@@ -857,6 +857,18 @@ otadata, data, ota, , ${OTADATA_SIZE},`;
 		}
 
 		if (tool.tsFiles.length) {
+			const batchTS = TSConfigFile.batch(tool);
+			const tsStamp = "$(TMP_DIR)/tsc-batch.stamp";
+			if (batchTS) {
+				const inputs = new Set([...tool.tsFiles.map(file => file.source), ...TSConfigFile.companions(tool)]);
+				const prerequisites = [...inputs].map(path => this.escapePathSpaces(path.replaceAll("#", tool.escapedHash)));
+				this.line(".PHONY: tsc-batch-missing");
+				this.line(tsStamp, ": $(MODULES_DIR)/tsconfig-base.json $(MODULES_DIR)/tsconfig-batch.json ", [...prerequisites, ...generatedTS].join(" "));
+				this.echo(tool, "tsc ", "tsconfig-batch.json");
+				this.line('\trm -f "$@"');
+				this.line("\t", tool.typescript.compiler, ' -p "$(MODULES_DIR)/tsconfig-batch.json" && touch "$@"');
+				this.line("");
+			}
 			if (tool.platform === "zephyr") {
 				generatedTS.push("${TMP_DIR}/mc.devicetree.d.ts");
 
@@ -923,8 +935,14 @@ otadata, data, ota, , ${OTADATA_SIZE},`;
 					var sourceParts = tool.splitPath(source);
 					var targetNoExt = target.slice(0, -4);
 					var sourceNoExt = tool.windows ? source.slice(2, -3) : source.slice(0, -3);
-					var temporary = tool.slash + "tsc" + tool.slash + targetNoExt + sourceNoExt + ".js";
-					this.line("$(MODULES_DIR)", tool.slash, target.replaceAll("#", tool.escapedHash), ": $(TMP_DIR)", temporary.replaceAll("#", tool.escapedHash));
+					var temporary = batchTS ? "/tsc-batch" + sourceNoExt + ".js" : tool.slash + "tsc" + tool.slash + targetNoExt + sourceNoExt + ".js";
+					if (batchTS) {
+						this.line("ifeq ($(wildcard $(TMP_DIR)", this.escapePathSpaces(temporary.replaceAll("#", tool.escapedHash)), "),)");
+						this.line(tsStamp, ": tsc-batch-missing");
+						this.line("endif");
+					}
+					this.line("$(MODULES_DIR)", tool.slash, target.replaceAll("#", tool.escapedHash), ": ",
+						batchTS ? tsStamp : "$(TMP_DIR)" + temporary.replaceAll("#", tool.escapedHash));
 
 					if (tool.lintCheck) {
 						const sourceDir = source.slice(0, source.lastIndexOf(tool.slash));
@@ -940,7 +958,10 @@ otadata, data, ota, , ${OTADATA_SIZE},`;
 						options += " -d";
 					if (tool.nativeCode)
 						options += " -c";
-					this.line("\txsc $(TMP_DIR)", temporary, options, " -e -o $(@D) -r ", targetParts.name.replaceAll("#", "\\#"));
+					this.line("\txsc $(TMP_DIR)", batchTS ? this.escapePathSpaces(temporary) : temporary, options, " -e -o $(@D) -r ", targetParts.name.replaceAll("#", "\\#"));
+
+					if (batchTS)
+						continue;
 
 					var targetName = lastSlash >= 0 ? target.slice(lastSlash + tool.slash.length, -4) : target.slice(0, -4);
 					var tsconfigRelative = (targetDir ? targetDir + tool.slash : "") + targetName + "-tsconfig.json";
@@ -1844,6 +1865,10 @@ export class PrerequisiteFile {
 }
 
 export class TSConfigFile extends PrerequisiteFile {
+	static batch(tool) {
+		const options = tool.typescript.tsconfig?.compilerOptions;
+		return ("lin" === tool.platform || tool.platform.startsWith("lin/")) && !tool.windows && !options?.incremental && !options?.composite;
+	}
 	generate(tool, typescript = true, javascript = false) {
 		if (typescript) {
 			// Build paths map for type resolution
@@ -1887,10 +1912,22 @@ export class TSConfigFile extends PrerequisiteFile {
 			this.write(baseContent);
 			this.close();
 
-			// Generate per-file tsconfigs with isolated output directories
 			const basePath = tool.modulesPath + tool.slash + "tsconfig-base.json";
-			const tscDir = tool.tmpPath + tool.slash + "tsc";
 			const companions = TSConfigFile.companions(tool);
+			if (TSConfigFile.batch(tool)) {
+				const tsconfigPath = tool.modulesPath + "/tsconfig-batch.json";
+				const content = JSON.stringify({
+					extends: basePath,
+					compilerOptions: {rootDir: "/", outDir: tool.tmpPath + "/tsc-batch"},
+					files: [...new Set([...tool.tsFiles.map(file => file.source), ...companions])]
+				}, null, "\t");
+				if (!tool.isDirectoryOrFile(tsconfigPath) || tool.readFileString(tsconfigPath) !== content)
+					tool.writeFileString(tsconfigPath, content);
+				return;
+			}
+
+			// Generate per-file tsconfigs with isolated output directories
+			const tscDir = tool.tmpPath + tool.slash + "tsc";
 			for (let result of tool.tsFiles) {
 				const target = result.target;
 				const targetNoExt = target.slice(0, -4);
