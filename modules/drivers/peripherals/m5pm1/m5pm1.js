@@ -45,6 +45,10 @@ export default class M5PM1 {
 		this.#update(0x19, mask, edge === "rising" ? mask : 0);
 		this.#update(0x18, mask, mask);
 	}
+	get battery() {
+		if (!this.#io) throw new Error("closed");
+		return {millivolts: this.#io.readUint16(0x22, false), powerSource: this.#io.readUint8(0x04)};
+	}
 	get status() {
 		if (!this.#io) throw new Error("closed");
 		return {
