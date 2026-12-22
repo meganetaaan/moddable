@@ -680,6 +680,19 @@ static void i2cTask(void *pvParameter)
 					case kOperationReadUint16:
 					case kOperationReadBuffer:
 						transaction->err = i2c_master_transmit_receive(i2c->device, &transaction->reg, 1, transaction->buffer, transaction->bufferLength, i2c->timeout);
+						if (!transaction->err && i2c->address == 0x38 && transaction->reg == 0x02 && transaction->bufferLength == 13) {
+							extern int com6UiTouchSample(void);
+							int tapId = com6UiTouchSample();
+							if (tapId >= 0) {
+								memset(transaction->buffer, 0, 13);
+								if (tapId) {
+									uint8_t *data = transaction->buffer;
+									data[0] = 1;
+									data[2] = 160;
+									data[4] = 120;
+								}
+							}
+						}
 						break;
 
 					case kOperationWrite:

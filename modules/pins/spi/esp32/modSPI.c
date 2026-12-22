@@ -75,6 +75,26 @@ uint32_t *gSPITransactionBuffer[kTransactions];
 
 static TaskHandle_t gSPITask;
 static SemaphoreHandle_t gSPIMutex;
+static bool gUiFramePending;
+static unsigned gUiFrameTap, gUiPixelTransfers, gUiPreviousFrameTransfers;
+extern void stackchanFrameCompleteForTap(unsigned id);
+extern unsigned stackchanFrameTap(void);
+
+void modSPIUiFrameSubmitted(void)
+{
+    xSemaphoreTake(gSPIMutex, portMAX_DELAY);
+    if (gUiPixelTransfers != gUiPreviousFrameTransfers) {
+        gUiPreviousFrameTransfers = gUiPixelTransfers;
+        const unsigned tap = stackchanFrameTap();
+        if (gTransactionsPending || (gSPIDataCount > 0)) {
+            gUiFrameTap = tap;
+            gUiFramePending = true;
+        } else {
+            stackchanFrameCompleteForTap(tap);
+        }
+    }
+    xSemaphoreGive(gSPIMutex);
+}
 
 static void IRAM_ATTR queueTransfer(modSPIConfiguration config)
 {
@@ -95,6 +115,7 @@ static void IRAM_ATTR queueTransfer(modSPIConfiguration config)
     trans->tx_buffer = gSPITransactionBuffer[gTransactionIndex];
     trans->rx_buffer = NULL;
 
+	gUiPixelTransfers += 1;
 	gTransactionsPending += 1;
     gTransactionIndex += 1;
     if (gTransactionIndex >= kTransactions)
@@ -128,6 +149,10 @@ void spiLoop(void *pvParameter)
 			gSPIData = NULL;
 		}
 
+		if (gUiFramePending && !gTransactionsPending && gSPIDataCount <= 0) {
+			gUiFramePending = false;
+			stackchanFrameCompleteForTap(gUiFrameTap);
+		}
 		xSemaphoreGive(gSPIMutex);
 	}
 }
