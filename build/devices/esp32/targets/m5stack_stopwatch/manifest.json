@@ -23,7 +23,9 @@
 		"$(MODDABLE)/modules/drivers/peripherals/rx8130"
 	],
 	"modules": {
-		"setup/target": "./setup-target"
+		"setup/target": "./setup-target",
+		"stopwatchAudio": "./host/audio-provider",
+		"*": "$(MODDABLE)/modules/io/common/audioDuplex"
 	},
 	"preload": [
 		"setup/target"
@@ -46,6 +48,9 @@
 		"stack": 512
 	},
 	"defines": {
+		"audio": {
+			"duplex": 1
+		},
 		"i2c": {
 			"sda_pin": 47,
 			"scl_pin": 48
@@ -91,6 +96,9 @@
 				"slot": "I2S_STD_SLOT_LEFT",
 				"format_i2s": 1
 			}
+		},
+		"nvs": {
+			"preserve": 1
 		}
 	}
 }

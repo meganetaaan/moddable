@@ -25,44 +25,7 @@ import CST9217 from "embedded:sensor/Touch/CST9217";
 import BMI270 from "embedded:sensor/Accelerometer-Gyroscope-Magnetometer/BMI270";
 import Button from "button";
 import RTC from "embedded:RTC/RX8130";
-import Codec from "embedded:peripheral/Audio/ES8311";
-import AudioInput from "embedded:io/audio/in";
-import AudioOutput from "embedded:io/audio/out";
-let audioOwner;
-function makeAudio(Base, input) {
-	return class extends Base {
-		#codec; #closed = false;
-		constructor(options = {}) {
-			if ((options.sampleRate ?? 16000) !== 16000 || (options.channels ?? 1) !== 1 || (options.bitsPerSample ?? 16) !== 16) throw new RangeError("16 kHz mono 16-bit audio required");
-			if (audioOwner) throw new Error("audio already in use");
-			super(options);
-			audioOwner = this;
-			try {
-				ioExpander.write(3, 1); Timer.delay(10);
-				this.#codec = new Codec({...device.i2c.default, io: device.io.SMBus});
-				this.#codec.configure({input, output: !input});
-			}
-			catch(e) { this.close(); throw e; }
-		}
-		start() {
-			try {
-				this.#codec.configure({input, output: !input});
-				super.start();
-				this.#codec.start();
-				if (!input) ioExpander.write(10, 1);
-			}
-			catch(e) { try { this.close(); } catch {} throw e; }
-		}
-		stop() { try { if (!input) ioExpander.write(10, 0); this.#codec.stop(); } finally { super.stop(); } }
-		close() {
-			if (this.#closed) return;
-			this.#closed = true;
-			try { if (!input) ioExpander.write(10, 0); }
-			finally { try { this.#codec?.close(); } finally { try { super.close(); } finally { if (audioOwner === this) audioOwner = undefined; } } }
-		}
-	};
-}
-
+import createAudioDevices from "stopwatchAudio";
 
 class Backlight {
 	#value = 1;
@@ -87,7 +50,8 @@ class Touch {
 		const probe = new device.io.I2C({...device.i2c.default, address: 0x5A, hz: 100_000});
 		try { probe.write(Uint8Array.of(0xD0, 0)); probe.read(1); found = true; } catch {}
 		finally { probe.close(); }
-		this.#scale = found ? 1 : 2;
+		this.#scale = options.coordinateScale ?? 1;
+		if (this.#scale !== 1 && this.#scale !== 2) throw new RangeError("coordinateScale must be 1 or 2");
 		const onSample = options.onSample;
 		this.#touch = new (found ? CST9217 : CST820)({...options,
 			onSample: onSample ? () => onSample.call(this) : undefined,
@@ -109,7 +73,7 @@ class Vibration {
 	close() { this.write(0); }
 }
 const device = {
-	audio: {Input: makeAudio(AudioInput, true), Output: makeAudio(AudioOutput, false)},
+	audio: createAudioDevices(() => device),
 	i2c: {default: {io: "I2C", data: 47, clock: 48}, external: {io: "I2C", data: 10, clock: 11}},
 	pin: {button: 2, buttonA: 2, buttonB: 1, touchInterrupt: 13, displayTE: 38},
 	peripheral: {button: {Default: ButtonA, A: ButtonA, B: ButtonB}, Backlight, Vibration},

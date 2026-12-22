@@ -22,7 +22,8 @@
 
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-const source = (await readFile(new URL("./provider.js", import.meta.url), "utf8")).replace(/^import .*;$/gm, "");
+let source = (await readFile(new URL("./provider.js", import.meta.url), "utf8")).replace(/^import .*;$/gm, "");
+source = (await readFile(new URL("./audio-provider.js", import.meta.url), "utf8")).replace(/^import .*;$/gm, "").replace("export default function", "function") + "\n" + source;
 let stopped = 0, closed = 0, failAmp = false;
 globalThis.ioExpander = {write(pin) { if (pin === 10 && failAmp) throw new Error("expander unavailable"); }};
 globalThis.__audioTest = {
@@ -30,11 +31,15 @@ globalThis.__audioTest = {
 	Codec: class { configure() {} start() {} stop() {} close() {} },
 	Audio: class { start() {} stop() { stopped++; } close() { closed++; } }
 };
+globalThis.__audioTest.Audio.Async = class extends globalThis.__audioTest.Audio {};
 const prelude = "const {Timer, Codec, Audio: AudioInput, Audio: AudioOutput} = globalThis.__audioTest; const CST820 = class {}, CST9217 = class {}, BMI270 = class {}, Button = class {}, RTC = class {};";
 const {default: device} = await import("data:text/javascript;base64," + Buffer.from(prelude + source).toString("base64"));
-device.io = {SMBus: class {}};
+device.io = {SMBus: class {}, Digital: class {static Output = 1; write() {} close() {}}};
 let audio = new device.audio.Output({});
-assert.throws(() => new device.audio.Input({}), /audio already in use/);
+const input = new device.audio.Input({});
+assert.throws(() => new device.audio.Input({}), /already in use/);
+input.close();
+closed = 0;
 audio.start();
 audio.stop();
 assert.equal(stopped, 1);

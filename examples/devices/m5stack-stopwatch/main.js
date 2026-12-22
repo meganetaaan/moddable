@@ -21,8 +21,52 @@ render.begin(); render.fillRectangle(render.makeColor(0, 30, 60), 0, 0, render.w
 trace(`DISPLAY ${render.width}x${render.height}\n`);
 let touch; try { touch = new device.sensor.Touch(); } catch(e) {trace(`TOUCH ERROR ${e}\n`);}
 trace("TOUCH constructed\n");
-const buttons = [new device.peripheral.button.A({onPush(){trace(`BUTTON A ${this.pressed}\n`);}}), new device.peripheral.button.B({onPush(){trace(`BUTTON B ${this.pressed}\n`);}})];
-Timer.repeat(() => {const points = touch?.sample(); if (points?.length) trace(`TOUCH ${JSON.stringify(points)}\n`);}, 50);
+let toneActive = false;
+let micActive = true;
+let colorToggle = false;
+function tone() {
+	if (toneActive || micActive) return;
+	toneActive = true;
+	let phase = 0, writes = 0;
+	const wave = new Int16Array(400);
+	for (let n = 0; n < wave.length; n++) wave[n] = Math.sin(n * 2 * Math.PI * 11 / 400) * 32767;
+	trace("SPEAKER creating\n");
+	const output = new device.audio.Output({onWritable(size) {
+		const samples = new Int16Array(size >> 1);
+		for (let i = 0; i < samples.length;) {
+			const offset = phase % wave.length, count = Math.min(samples.length - i, wave.length - offset);
+			samples.set(wave.subarray(offset, offset + count), i);
+			i += count; phase += count;
+		}
+		this.write(samples.buffer); writes++;
+	}});
+	trace("SPEAKER starting\n");
+	output.volume = 0.5;
+	output.start();
+	trace("SPEAKER started\n");
+
+	Timer.set(() => {output.stop(); output.close(); toneActive = false; trace(`SPEAKER writes=${writes}\n`);}, 3000);
+}
+const buttons = [new device.peripheral.button.A({onPush(){
+	trace(`BUTTON A ${this.pressed}\n`);
+	if (this.pressed) tone();
+}}), new device.peripheral.button.B({onPush(){
+	trace(`BUTTON B ${this.pressed}\n`);
+	if (!this.pressed) return;
+	colorToggle = !colorToggle;
+	render.begin(); render.fillRectangle(render.makeColor(colorToggle ? 0 : 30, colorToggle ? 160 : 60, 120), 0, 0, render.width, render.height); render.end();
+}})];
+Timer.repeat(() => {
+	const points = touch?.sample();
+	if (!points?.length) return;
+	trace(`TOUCH ${JSON.stringify(points)}\n`);
+	for (const point of points) {
+		const x = Math.min(454, Math.max(0, point.x - 6)), y = Math.min(454, Math.max(0, point.y - 6));
+		render.begin(x, y, 12, 12);
+		render.fillRectangle(render.makeColor(250, 200, 0), x, y, 12, 12);
+		render.end();
+	}
+}, 50);
 Timer.repeat(() => trace("STOPWATCH alive\n"), 5000);
 
 try {
@@ -40,15 +84,6 @@ const input = new device.audio.Input({onReadable(size) {
 	frames++;
 }});
 input.start();
-Timer.set(() => {input.stop(); input.close(); trace(`MIC frames=${frames} peak=${peak}\n`);}, 5000);
+Timer.set(() => {input.stop(); input.close(); micActive = false; trace(`MIC frames=${frames} peak=${peak}\n`);}, 5000);
 
-Timer.set(() => {
-	let phase = 0, writes = 0;
-	const output = new device.audio.Output({onWritable(size) {
-		const samples = new Int16Array(size >> 1);
-		for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(phase++ * 2 * Math.PI * 440 / 16000) * 1000;
-		this.write(samples.buffer); writes++;
-	}});
-	output.start();
-	Timer.set(() => {output.stop(); output.close(); trace(`SPEAKER writes=${writes}\n`);}, 250);
-}, 6500);
+trace("Press A for a 3-second tone after microphone test finishes.\n");

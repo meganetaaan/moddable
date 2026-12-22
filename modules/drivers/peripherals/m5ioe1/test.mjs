@@ -56,6 +56,16 @@ for (const pin of [1, 8, 9, 14]) {
 	b.r[7 + bank] = 0;
 	assert.equal(ioe.read(pin), 0);
 }
+// M5Unified M5IOE1_Class.hpp: PWM channels route to IO9, IO8, IO11, IO10.
+for (const [pin, highRegister] of [[9, 0x1C], [8, 0x1E], [11, 0x20], [10, 0x22]]) {
+	for (const reg of [0x1C,0x1E,0x20,0x22]) b.r[reg] = 0xCF;
+	ioe.configure({pin});
+	for (const reg of [0x1C,0x1E,0x20,0x22])
+		assert.equal(b.r[reg], reg === highRegister ? 0x4F : 0xCF);
+}
+b.r[0x22] = 0xCF;
+ioe.configure({pin: 12});
+assert.equal(b.r[0x22], 0xCF, "IO12 must not change the IO10 amplifier PWM");
 for (const pin of [0, 15, 16, 1.5, NaN]) {
 	assert.throws(() => ioe.configure({pin}), RangeError);
 	assert.throws(() => ioe.read(pin), RangeError);

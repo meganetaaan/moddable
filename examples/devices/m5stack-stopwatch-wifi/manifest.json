@@ -1,0 +1,21 @@
+{
+  "include": [
+    "$(MODDABLE)/examples/manifest_base.json",
+    "$(MODDABLE)/examples/manifest_commodetto.json",
+    "$(MODDABLE)/modules/io/wifi",
+    "$(MODDABLE)/modules/network/net",
+    "$(MODDABLE)/modules/network/http",
+    "$(MODDABLE)/modules/crypt/tls.json"
+  ],
+  "modules": {
+    "*": "./main"
+  },
+  "resources": {
+    "*": [
+      "$(MODDABLE)/modules/crypt/data/ca67"
+    ]
+  },
+  "creation": {
+    "stack": 2048
+  }
+}

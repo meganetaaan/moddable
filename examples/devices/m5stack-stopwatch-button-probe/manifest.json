@@ -1,0 +1,17 @@
+{
+  "include": [
+    "$(MODDABLE)/examples/manifest_base.json",
+    "$(MODDABLE)/examples/manifest_piu.json"
+  ],
+  "modules": {
+    "*": "./main"
+  },
+  "creation": {
+    "stack": 1024
+  },
+  "config": {
+    "touchCount": 0,
+    "buttonProbeMode": "button",
+    "buttonProbeBeforePiu": true
+  }
+}

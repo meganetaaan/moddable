@@ -32,6 +32,8 @@ export default function(done) {
 	const expander = globalThis.ioExpander = new M5IOE1(bus);
 	expander.write(9, 0); expander.write(10, 0);
 	for (const pin of [1, 3, 4, 5, 8, 9, 10]) expander.configure({pin});
+	expander.write(8, 0);
+	Timer.delay(20);
 	for (const pin of [1, 4, 5, 8]) expander.write(pin, 1);
 	expander.write(3, 0); expander.write(9, 0); expander.write(10, 0);
 	Timer.delay(10);

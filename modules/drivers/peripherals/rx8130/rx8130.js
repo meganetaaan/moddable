@@ -21,6 +21,8 @@
 
 const Register = Object.freeze({
 	TIME: 0x10,
+	ALARM: 0x17,
+	EXTENSION: 0x1C,
 	FLAGS: 0x1D,
 	CONTROL0: 0x1E,
 	CONTROL1: 0x1F
@@ -28,15 +30,33 @@ const Register = Object.freeze({
 
 class RX8130 {
 	#io;
+	#interrupt;
+	#onAlarm;
+	#alarm;
 	#buffer = new Uint8Array(7);
 
 	constructor(options) {
-		const {clock, charge = false} = options;
-		if (options.onAlarm || options.interrupt)
-			throw new Error("alarm not supported");
+		const {clock, charge = false, interrupt, onAlarm} = options;
+		if (onAlarm && !interrupt)
+			throw new Error("interrupt required for onAlarm");
 		const io = this.#io = new clock.io({hz: 400_000, address: 0x32, ...clock});
 		try {
 			this.configure({charge});
+			if (interrupt && onAlarm) {
+				this.#onAlarm = onAlarm;
+				this.#interrupt = new interrupt.io({
+					...interrupt,
+					mode: interrupt.mode ?? interrupt.io.InputPullUp,
+					edge: interrupt.io.Falling,
+					onReadable: () => {
+						if (!this.#io || !(this.#io.readUint8(Register.CONTROL0) & 8) ||
+						!(this.#io.readUint8(Register.FLAGS) & 8))
+							return;
+						this.configure({alarm: 0});
+						this.#onAlarm.call(this);
+					}
+				});
+			}
 		}
 		catch (e) {
 			this.close();
@@ -44,15 +64,19 @@ class RX8130 {
 		}
 	}
 	close() {
-		this.#io?.close();
-		this.#io = undefined;
+		try { this.#interrupt?.close(); }
+		finally {
+			this.#interrupt = undefined;
+			this.#io?.close();
+			this.#io = undefined;
+		}
 	}
 	configure(options) {
 		const io = this.#io;
 		if (!io)
 			throw new Error("closed");
 		if (options.alarm !== undefined)
-			throw new Error("alarm not supported");
+			this.#setAlarm(options.alarm);
 		if (options.charge !== undefined) {
 			// Charging must be explicitly enabled for a rechargeable backup supply.
 			const control = io.readUint8(Register.CONTROL1);
@@ -62,7 +86,70 @@ class RX8130 {
 	get configuration() {
 		if (!this.#io)
 			throw new Error("closed");
-		return {charge: Boolean(this.#io.readUint8(Register.CONTROL1) & 0x20)};
+		return {
+			charge: Boolean(this.#io.readUint8(Register.CONTROL1) & 0x20),
+			alarm: (this.#io.readUint8(Register.CONTROL0) & 8) ? this.#alarm : 0
+		};
+	}
+	get status() {
+		if (!this.#io) throw new Error("closed");
+		return {
+			alarmPending: Boolean(this.#io.readUint8(Register.FLAGS) & 8),
+			alarmEnabled: Boolean(this.#io.readUint8(Register.CONTROL0) & 8)
+		};
+	}
+	verifyAlarm() {
+		const io = this.#io;
+		if (!io) throw new Error("closed");
+		if (this.#alarm === undefined || !(io.readUint8(Register.CONTROL0) & 8) ||
+			!(io.readUint8(Register.EXTENSION) & 8) || (io.readUint8(Register.FLAGS) & 0x0A))
+			return false;
+		const now = this.time;
+		if (now === undefined || now >= this.#alarm) return false;
+		const b = new Uint8Array(3);
+		io.readBuffer(Register.ALARM, b);
+		const date = new Date(this.#alarm);
+		return b[0] === toBCD(date.getUTCMinutes()) &&
+			b[1] === toBCD(date.getUTCHours()) && b[2] === toBCD(date.getUTCDate());
+	}
+	#setAlarm(value) {
+		const io = this.#io;
+		let alarm;
+		if (value !== 0) {
+			if (typeof value !== "number" || !Number.isFinite(value))
+				throw new RangeError("invalid alarm");
+			const now = this.time;
+			alarm = Math.ceil(value / 60_000) * 60_000;
+			// No month/year comparator: a longer horizon can match an earlier month.
+			if (now === undefined || value <= now || alarm - now >= 28 * 86_400_000 ||
+				alarm >= Date.UTC(2100, 0, 1))
+				throw new RangeError("alarm must be in the next 28 days");
+		}
+		const control = io.readUint8(Register.CONTROL0) & ~8;
+		io.writeUint8(Register.CONTROL0, control);
+		this.#alarm = undefined;
+		if (alarm !== undefined) {
+			const date = new Date(alarm);
+			io.writeUint8(Register.EXTENSION, io.readUint8(Register.EXTENSION) | 8);
+			io.writeBuffer(Register.ALARM, Uint8Array.of(
+				toBCD(date.getUTCMinutes()), toBCD(date.getUTCHours()), toBCD(date.getUTCDate())));
+		}
+		// Clear AF only; a timer or voltage fault may have arrived concurrently.
+		io.writeUint8(Register.FLAGS, 0xB7);
+		if (alarm !== undefined) {
+			const now = this.time;
+			if (now === undefined || now >= alarm)
+				throw new RangeError("alarm deadline elapsed while configuring");
+			try {
+				io.writeUint8(Register.CONTROL0, control | 8);
+			}
+			catch (e) {
+				// A failed acknowledgement can still have enabled the comparator.
+				try { io.writeUint8(Register.CONTROL0, control); } catch {}
+				throw e;
+			}
+			this.#alarm = alarm;
+		}
 	}
 	get time() {
 		const io = this.#io;
@@ -98,6 +185,9 @@ class RX8130 {
 		if (typeof value !== "number" || !Number.isFinite(value) ||
 			value < Date.UTC(2000, 0, 1) || value >= Date.UTC(2100, 0, 1))
 			throw new RangeError("time must be in 2000..2099");
+		// Clock changes invalidate the month/year implied by the armed deadline.
+		this.#alarm = undefined;
+		this.#setAlarm(0);
 		const date = new Date(value);
 		const b = this.#buffer;
 		b[0] = toBCD(date.getUTCSeconds());

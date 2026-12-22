@@ -1,0 +1,18 @@
+{
+  "include": [
+    "$(MODDABLE)/examples/manifest_base.json",
+    "$(MODDABLE)/examples/manifest_commodetto.json"
+  ],
+  "modules": {
+    "*": "./main"
+  },
+  "creation": {
+    "stack": 1024
+  },
+  "defines": {
+    "audioOut": {
+      "numChannels": 2,
+      "sampleRate": 44100
+    }
+  }
+}

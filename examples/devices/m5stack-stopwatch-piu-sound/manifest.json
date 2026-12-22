@@ -1,0 +1,27 @@
+{
+  "include": [
+    "$(MODDABLE)/examples/manifest_base.json",
+    "$(MODDABLE)/examples/manifest_piu.json",
+    "$(MODDABLE)/modules/pins/i2s"
+  ],
+  "modules": {
+    "*": "./main",
+    "piu/Sound": "$(MODULES)/piu/MC/piuSound"
+  },
+  "creation": {
+    "stack": 1024
+  },
+  "defines": {
+    "audioOut": {
+      "bitsPerSample": 16,
+      "numChannels": 2,
+      "sampleRate": 44100,
+      "streams": 1,
+      "queueLength": 4,
+      "format": "uncompressed"
+    }
+  },
+  "resources": {
+    "*": "./tone.wav"
+  }
+}

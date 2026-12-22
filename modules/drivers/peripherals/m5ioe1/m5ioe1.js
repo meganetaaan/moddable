@@ -36,7 +36,8 @@ export default class M5IOE1 {
 	}
 	configure({pin, output = true}) {
 		const n = this.#pin(pin), bank = n >> 3, mask = 1 << (n & 7);
-		if (pin >= 9 && pin <= 12) this.#update(0x1C + (pin - 9) * 2, 0x80, 0);
+		const pwmRegister = ({9: 0x1C, 8: 0x1E, 11: 0x20, 10: 0x22})[pin];
+		if (pwmRegister !== undefined) this.#update(pwmRegister, 0x80, 0);
 		this.#update(0x13 + bank, mask, 0);
 		this.#update(0x03 + bank, mask, output ? mask : 0);
 	}

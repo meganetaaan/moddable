@@ -26,7 +26,7 @@ export default class ES8311 {
 	configure({input = false, output = false}) {
 		const io = this.#io;
 		io.writeUint8(0x00, 0x80);
-		io.writeUint8(0x01, input ? 0xBA : 0xB5);
+		io.writeUint8(0x01, input && output ? 0xBF : input ? 0xBA : 0xB5);
 		io.writeUint8(0x02, 0x18);
 		io.writeUint8(0x09, 0x0C); io.writeUint8(0x0A, 0x0C);
 		io.writeUint8(0x0D, 0x01);
