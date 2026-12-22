@@ -40,7 +40,15 @@ export class BLEServer @ "xs_ble_server_destructor" {
 		let {encryption = true, bonding = false, mitm = false, ioCapability = IOCapability.NoInputNoOutput} = options;
 		securityParameters.call(this, encryption, bonding, mitm, ioCapability);
 	}
+	startPrivateAdvertising(options, address) {
+		if (!(address instanceof ArrayBuffer) || (6 !== address.byteLength))
+			throw new RangeError("expected six address bytes");
+		this.#startAdvertising(options, address);
+	}
 	startAdvertising(options) {
+		this.#startAdvertising(options);
+	}
+	#startAdvertising(options, address) {
 		let {fast = true, scanResponseData = null, filterPolicy = GAP.AdvFilterPolicy.NONE, advertisingData, notify = false, interval} = options;
 		let flags = advertisingData.flags ?? GAP.ADFlag.NO_BR_EDR;
 		if (undefined === interval) {
@@ -52,8 +60,9 @@ export class BLEServer @ "xs_ble_server_destructor" {
 				interval = fast ? GAP.ADV_FAST_INTERVAL2 : GAP.ADV_SLOW_INTERVAL;
 			}
 		}
-		startAdvertising.call(this, flags, interval.min, interval.max, filterPolicy,
-			Advertisement.serialize(advertisingData), scanResponseData ? Advertisement.serialize(scanResponseData) : null, notify);
+		const start = address ? startPrivateAdvertising : startAdvertising;
+		start.call(this, flags, interval.min, interval.max, filterPolicy,
+			Advertisement.serialize(advertisingData), scanResponseData ? Advertisement.serialize(scanResponseData) : null, notify, address);
 	}
 	stopAdvertising() @ "xs_ble_server_stop_advertising"
 	
@@ -91,6 +100,8 @@ export class BLEServer @ "xs_ble_server_destructor" {
 				this.onReady?.();
 				deploy.call(this);
 				break;
+			case "onCharacteristicWriteRequest":
+				return this.onCharacteristicWriteRequest?.({name:options.name, handle:options.handle}, options.value);
 			case "onCharacteristicWritten":
 				this.onCharacteristicWritten?.({ uuid:new Bytes(options.uuid), handle:options.handle, name:options.name, type:options.type },
 						typedBufferToValue(options.type, options.value));
@@ -145,6 +156,7 @@ export class BLEServer @ "xs_ble_server_destructor" {
 function initialize(options) @ "xs_ble_server_initialize";
 function deploy() @ "xs_ble_server_deploy";
 function deviceName() @ "xs_ble_server_set_device_name";
+function startPrivateAdvertising() @ "xs_ble_server_start_private_advertising";
 function startAdvertising() @ "xs_ble_server_start_advertising";
 function notifyValue() @ "xs_ble_server_characteristic_notify_value";
 function localAddress() @ "xs_ble_server_get_local_address";

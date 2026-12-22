@@ -22,6 +22,16 @@
 #include "xsHost.h"
 #include "modBLE.h"
 
+#ifdef ESP_PLATFORM
+	#include "sdkconfig.h"
+#endif
+#if !defined(CONFIG_BT_NIMBLE_ENABLED) || !CONFIG_BT_NIMBLE_ENABLED
+void xs_ble_server_start_private_advertising(xsMachine *the)
+{
+	xsUnknownError("private advertising unavailable");
+}
+#endif
+
 static void hexStringToBytes(xsMachine *the, uint8_t *buffer, const char *string, uint16_t length, uint8_t reverse)
 {
 	uint8_t c, byte, *dst;
