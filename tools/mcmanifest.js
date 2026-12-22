@@ -1867,7 +1867,9 @@ export class PrerequisiteFile {
 export class TSConfigFile extends PrerequisiteFile {
 	static batch(tool) {
 		const options = tool.typescript.tsconfig?.compilerOptions;
-		return ("lin" === tool.platform || tool.platform.startsWith("lin/")) && !tool.windows && !options?.incremental && !options?.composite;
+		const linuxSimulator = ("lin" === tool.platform || tool.platform.startsWith("lin/")) && !tool.windows;
+		const esp32GnuMake = "esp32" === tool.platform && "lin" === tool.currentPlatform;
+		return (linuxSimulator || esp32GnuMake) && !options?.incremental && !options?.composite;
 	}
 	generate(tool, typescript = true, javascript = false) {
 		if (typescript) {
