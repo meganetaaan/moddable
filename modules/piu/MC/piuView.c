@@ -1252,6 +1252,8 @@ done:
 			else
 				xsCallFunction0((*self)->_end, xsReference((*self)->screen));
 
+			extern void modSPIUiFrameSubmitted(void);
+			modSPIUiFrameSubmitted();
 			pocoInstrumentationAdjust(FramesDrawn, +1);
 		}
 	}
